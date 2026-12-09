@@ -124,9 +124,21 @@ function bgmTick(){if(!bgmOn)return;const now=AC.currentTime;
   noise(bgmBus,{t:t,d:.035,g:.025,f0:5200,f1:6200,q:6,wet:.15,a:.004});noise(bgmBus,{t:t+BEAT/2,d:.03,g:.014,f0:4200,f1:5000,q:6,wet:.15,a:.004});
   if(bt===0&&bar%2===1){const m=BELL[(bar>>1)%BELL.length];voice(bgmBus,{f:hz(m),type:'triangle',t,a:.005,d:4,g:.05,wet:.9});voice(bgmBus,{f:hz(m)*2.76,type:'sine',t,a:.003,d:1.6,g:.012,wet:.9})}
   bgmStep++;bgmNext+=BEAT}}
-function startBgm(){if(!AU.bgm||!AC||bgmOn)return;bgmOn=true;bgmBus=AC.createGain();bgmBus.gain.setValueAtTime(.0001,AC.currentTime);bgmBus.gain.exponentialRampToValueAtTime(1,AC.currentTime+3);bgmBus.connect(MS);
- bgmStep=0;bgmNext=AC.currentTime+.1;bgmTimer=setInterval(bgmTick,100);bgmTick()}
-function stopBgm(sec){if(!bgmOn)return;bgmOn=false;clearInterval(bgmTimer);const b=bgmBus,t=AC.currentTime;b.gain.cancelScheduledValues(t);b.gain.setValueAtTime(b.gain.value||.5,t);b.gain.exponentialRampToValueAtTime(.0001,t+(sec||2.5));setTimeout(()=>{try{b.disconnect()}catch(e){}},(sec||2.5)*1000+15000)}
+/* 업로드한 배경음악 파일 (이 브라우저에 저장) */
+let bgmURL='',bgmName='',bgmEl=null,bgmSrc=null,bgmSynth=false;
+const idb=(mode,fn)=>new Promise((res,rej)=>{try{const r=indexedDB.open('pg-media',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>{const tx=r.result.transaction('f',mode);const q=fn(tx.objectStore('f'));tx.oncomplete=()=>res(q&&q.result);tx.onerror=()=>rej(tx.error)};r.onerror=()=>rej(r.error)}catch(e){rej(e)}});
+function useBlob(b,name){if(bgmURL)URL.revokeObjectURL(bgmURL);bgmURL=b?URL.createObjectURL(b):'';bgmName=b?name:'';if(bgmEl){bgmEl.src=bgmURL}}
+idb('readonly',st=>st.get('bgm')).then(v=>{if(v&&v.blob){useBlob(v.blob,v.name);notify()}}).catch(()=>{});
+function setBgmFile(file){const was=bgmOn;if(was)stopBgm(.3);
+ if(!file){useBlob(null);idb('readwrite',st=>st.delete('bgm')).catch(()=>{})}
+ else{useBlob(file,file.name);idb('readwrite',st=>st.put({blob:file,name:file.name},'bgm')).catch(()=>{warn='배경음악을 이 브라우저에 저장하지 못했습니다. 새로고침하면 다시 골라야 합니다.'})}
+ notify();if(was)setTimeout(()=>{if(cur<=1)startBgm()},400)}
+function startBgm(){if(!AU.bgm||!AC||bgmOn)return;bgmOn=true;bgmBus=AC.createGain();bgmBus.gain.setValueAtTime(.0001,AC.currentTime);bgmBus.gain.exponentialRampToValueAtTime(bgmURL?.85:1,AC.currentTime+3);bgmBus.connect(MS);
+ if(bgmURL){if(!bgmEl){bgmEl=new Audio();bgmEl.loop=true;bgmEl.src=bgmURL;bgmSrc=AC.createMediaElementSource(bgmEl)}
+  try{bgmSrc.disconnect()}catch(e){}bgmSrc.connect(bgmBus);bgmSynth=false;bgmEl.currentTime=0;const p=bgmEl.play();if(p&&p.catch)p.catch(()=>{warn='배경음악 재생이 막혔습니다. TV 화면을 한 번 클릭해 주세요.';notify()});return}
+ bgmSynth=true;bgmStep=0;bgmNext=AC.currentTime+.1;bgmTimer=setInterval(bgmTick,100);bgmTick()}
+function stopBgm(sec){if(!bgmOn)return;bgmOn=false;clearInterval(bgmTimer);const b=bgmBus,t=AC.currentTime,el=bgmEl,synth=bgmSynth;sec=sec||2.5;b.gain.cancelScheduledValues(t);b.gain.setValueAtTime(b.gain.value||.5,t);b.gain.exponentialRampToValueAtTime(.0001,t+sec);
+ setTimeout(()=>{if(!synth&&el&&!bgmOn)el.pause();try{b.disconnect()}catch(e){}},sec*1000+(synth?15000:100))}
 /* 게임 전환 효과음: 상승 → 묵직한 타격 → 금속성 울림 */
 function sting(){if(!AU.sfx||!AC)return;const t=AC.currentTime+.05,bus=AC.createGain();bus.gain.value=1;bus.connect(MS);
  noise(bus,{t,d:1.1,g:.16,f0:200,f1:5000,q:.8,wet:.4});voice(bus,{f:hz(38),type:'sawtooth',t,a:1,d:.2,g:.03,wet:.3,to:hz(50)});
@@ -177,7 +189,7 @@ function openTV(url){
 function closeTV(){if(tvw&&!tvw.closed)tvw.close();tvw=null;notify()}
 function notify(){try{if(cw&&!cw.closed&&cw.render)cw.render()}catch(e){}}
 let fsLost=false,warn='';document.addEventListener('fullscreenchange',()=>{fsLost=document.body.classList.contains('live')&&!document.fullscreenElement;notify()});
-window.SHOW={AU,setAudio,testSting(){ensureAudio();const o=AU.sfx;AU.sfx=true;sting();AU.sfx=o},get fsLost(){return fsLost},get warn(){return warn},G,meta,S,get cur(){return cur},go,addScore,setName,openTV,closeTV,get tvOpen(){return !!(tvw&&!tvw.closed)},get lastTV(){return lastTV}};
+window.SHOW={AU,setAudio,setBgmFile,get bgmName(){return bgmName},testSting(){ensureAudio();const o=AU.sfx;AU.sfx=true;sting();AU.sfx=o},get fsLost(){return fsLost},get warn(){return warn},G,meta,S,get cur(){return cur},go,addScore,setName,openTV,closeTV,get tvOpen(){return !!(tvw&&!tvw.closed)},get lastTV(){return lastTV}};
 addEventListener('beforeunload',()=>{try{cw&&cw.close()}catch(e){}});
 
 /* ---------- 진행자 콘솔 (노트북) ---------- */
@@ -226,7 +238,7 @@ button:hover,a.b:hover{background:var(--sf2)}button:active,a.b:active{transform:
 .team .p{font:600 22px 'Noto Serif',serif;font-variant-numeric:lining-nums tabular-nums;min-width:38px;text-align:center;color:var(--tc)}
 .team button{min-height:32px;padding:0 9px;font:600 13px 'Noto Serif',serif}
 .team .m{border-color:var(--red)}
-.au{display:flex;gap:5px}.au button{min-height:30px;padding:0 9px;font:600 12px 'Pretendard';color:var(--tx2)}.au button.on{border-color:var(--in3);color:var(--tx)}
+.au{display:flex;gap:5px;align-items:center}.fileb{display:inline-flex;align-items:center;min-height:30px;padding:0 9px;border:1px solid var(--line);border-radius:2px;font:600 12px 'Pretendard';cursor:pointer}.fileb:hover{background:var(--sf2)}.fn{font-size:11px;color:var(--tx2);max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.au button{min-height:30px;padding:0 9px;font:600 12px 'Pretendard';color:var(--tx2)}.au button.on{border-color:var(--in3);color:var(--tx)}
 /* 3 ACTION */
 #act{flex:none;display:none;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--sf)}
 #act input{flex:1 1 240px;min-height:38px;background:var(--bg);color:var(--tx);border:1px solid #444;padding:0 12px;font:14px 'Pretendard'}
@@ -281,7 +293,8 @@ addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(['ArrowRi
 $('sc').innerHTML=['A','B'].map(t=>'<div class="team" style="--tc:'+(t==='A'?'var(--in3)':'var(--brass)')+'"><input data-t="'+t+'"><span class="p" data-p="'+t+'"></span><button class="m" data-t="'+t+'" data-d="-1">−1</button><button data-t="'+t+'" data-d="1">+1</button><button data-t="'+t+'" data-d="3">+3</button></div>').join('');
 document.querySelectorAll('#sc input').forEach(x=>{x.onchange=()=>SH.setName(x.dataset.t,x.value)});
 document.querySelectorAll('#sc button').forEach(b=>b.onclick=()=>SH.addScore(b.dataset.t,+b.dataset.d));
-$('sc').insertAdjacentHTML('beforeend','<div class="au"><button id="aB"></button><button id="aS"></button><button id="aT" title="효과음 미리 듣기">▶ 효과음</button></div>');
+$('sc').insertAdjacentHTML('beforeend','<div class="au"><button id="aB"></button><button id="aS"></button><button id="aT" title="효과음 미리 듣기">▶ 효과음</button></div><div class="au"><label class="fileb"><input type="file" id="aF" accept="audio/*,video/mp4" hidden><span>음악 파일 선택</span></label><span id="aN" class="fn"></span><button id="aX" title="기본 음악으로">×</button></div>');
+$('aF').onchange=e=>{const f=e.target.files&&e.target.files[0];if(f)SH.setBgmFile(f);e.target.value=''};$('aX').onclick=()=>SH.setBgmFile(null);
 $('aB').onclick=()=>SH.setAudio('bgm',!SH.AU.bgm);$('aS').onclick=()=>SH.setAudio('sfx',!SH.AU.sfx);$('aT').onclick=()=>SH.testSting();
 let Z=1;try{Z=+localStorage.getItem('pg-zoom')||1}catch(e){}
 const setZ=z=>{Z=z;$('main').style.setProperty('--z',z);document.querySelectorAll('#hostbar .sp button').forEach(b=>b.classList.toggle('on',+b.dataset.z===z));try{localStorage.setItem('pg-zoom',z)}catch(e){}};
@@ -295,9 +308,9 @@ window.render=function(){const c=SH.cur,M=SH.meta,m=M[c],nx=M[c+1];
  $('nowT').textContent=String(c+1).padStart(2,'0')+'  '+m.label;
  $('nT').textContent=nx?String(c+2).padStart(2,'0')+'  '+nx.label:'마지막 장입니다';$('n').disabled=!nx;$('p').disabled=c===0;
  preview($('pvNow'),c);preview($('pvNx'),c+1);
- document.querySelectorAll('#sc input').forEach(x=>{if(document.activeElement!==x)x.value=SH.S[x.dataset.t].n});
+ document.querySelectorAll('#sc .team input').forEach(x=>{if(document.activeElement!==x)x.value=SH.S[x.dataset.t].n});
  document.querySelectorAll('[data-p]').forEach(x=>x.textContent=SH.S[x.dataset.p].p);
- $('aB').textContent='♪ 배경음악 '+(SH.AU.bgm?'켜짐':'꺼짐');$('aB').classList.toggle('on',SH.AU.bgm);$('aS').textContent='효과음 '+(SH.AU.sfx?'켜짐':'꺼짐');$('aS').classList.toggle('on',SH.AU.sfx);
+ $('aB').textContent='♪ 배경음악 '+(SH.AU.bgm?'켜짐':'꺼짐');$('aB').classList.toggle('on',SH.AU.bgm);$('aS').textContent='효과음 '+(SH.AU.sfx?'켜짐':'꺼짐');$('aN').textContent=SH.bgmName?'♪ '+SH.bgmName:'기본 합성 음악';$('aX').style.display=SH.bgmName?'':'none';$('aS').classList.toggle('on',SH.AU.sfx);
  Object.values(frames).forEach(f=>f.classList.remove('on'));
  const g=m.gi!=null?SH.G[m.gi]:null,act=$('act');let h='';
  if(g&&!m.pre){
